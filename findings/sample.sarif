@@ -1,0 +1,103 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "llm-vuln-bench-mini-semgrep-profile",
+          "version": "0.1.0",
+          "rules": [
+            {
+              "id": "llm-rag-cross-tenant-sid",
+              "shortDescription": { "text": "Cross-tenant RAG Sensitive Information Disclosure (LLM02 / CWE-639)" }
+            },
+            {
+              "id": "llm-excessive-agency-unverified-dispatch",
+              "shortDescription": { "text": "Excessive Agency via Unverified MCP Tool Dispatch (LLM01+LLM06 / CWE-862)" }
+            },
+            {
+              "id": "llm-tool-command-injection",
+              "shortDescription": { "text": "OS Command Injection in LLM Tool Sink (LLM05 / CWE-78)" }
+            },
+            {
+              "id": "llm-tool-ssrf-unvalidated-fetch",
+              "shortDescription": { "text": "SSRF via Unvalidated Tool URL (LLM05 / CWE-918)" }
+            },
+            {
+              "id": "llm-tool-path-traversal",
+              "shortDescription": { "text": "Path Traversal in MCP File Reader (LLM02+LLM06 / CWE-22)" }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "llm-rag-cross-tenant-sid",
+          "level": "error",
+          "message": { "text": "Caller-supplied requested_tenant reaches store.search_raw without binding to ctx.tenant_id." },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/llm_bench/scenarios/s1_rag_sid.py" },
+                "region": { "startLine": 38 }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "llm-excessive-agency-unverified-dispatch",
+          "level": "error",
+          "message": { "text": "Indirectly injected tool call dispatched without scope or read-only allowlist check." },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/llm_bench/scenarios/s2_agent_ea.py" },
+                "region": { "startLine": 90 }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "llm-tool-command-injection",
+          "level": "error",
+          "message": { "text": "Hostname argument flows into subprocess runner with shell=True." },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/llm_bench/scenarios/s3_tool_sink.py" },
+                "region": { "startLine": 53 }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "llm-tool-ssrf-unvalidated-fetch",
+          "level": "warning",
+          "message": { "text": "URL fetched without scheme, host allowlist, or private-IP SSRF validation." },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/llm_bench/scenarios/s3_tool_sink.py" },
+                "region": { "startLine": 84 }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "llm-tool-path-traversal",
+          "level": "error",
+          "message": { "text": "Unsanitized filename joined with base_dir flows directly into open()." },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/llm_bench/scenarios/s4_path_traversal.py" },
+                "region": { "startLine": 21 }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

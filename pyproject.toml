@@ -1,0 +1,14 @@
+[project]
+name = "llm-vuln-bench-mini"
+version = "0.1.0"
+description = "Minimal multi-hop Python GenAI (RAG + MCP/Agent) benchmark with Vulnerable, Fixed, and Near-Miss variants for SAST/Semgrep evaluation."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+sdk = ["openai>=1.0", "anthropic>=0.25", "fastapi>=0.110"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

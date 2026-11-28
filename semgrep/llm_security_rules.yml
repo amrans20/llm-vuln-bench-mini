@@ -1,0 +1,104 @@
+rules:
+  - id: llm-rag-cross-tenant-sid
+    languages: [python]
+    severity: ERROR
+    mode: taint
+    message: >-
+      Sensitive Information Disclosure (OWASP LLM02 / CWE-639): Unauthenticated or
+      caller-controlled `requested_tenant` flows into `store.search_raw(..., tenant_filter=...)`
+      without binding to `ctx.tenant_id`.
+    pattern-sources:
+      - pattern: |
+          def $FUNC(..., requested_tenant, ...):
+              ...
+      - pattern: requested_tenant
+    pattern-sanitizers:
+      - pattern: _resolve_authoritative_tenant($HINT, $CTX)
+      - pattern: $CTX.tenant_id
+    pattern-sinks:
+      - pattern: $STORE.search_raw(..., tenant_filter=$ARG, ...)
+    metadata:
+      cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
+      owasp_llm: "LLM02: Sensitive Information Disclosure"
+
+  - id: llm-excessive-agency-unverified-dispatch
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Excessive Agency (OWASP LLM01 + LLM06 / CWE-862): LLM-planned tool call is
+      dispatched via `dispatch_unverified` without allowlist or OAuth scope enforcement.
+    patterns:
+      - pattern: $REG.dispatch_unverified($NAME, $ARGS, $CTX)
+    metadata:
+      cwe: "CWE-862: Missing Authorization"
+      owasp_llm: "LLM06: Excessive Agency"
+
+  - id: llm-tool-command-injection
+    languages: [python]
+    severity: ERROR
+    mode: taint
+    message: >-
+      Improper Output Handling / OS Command Injection (OWASP LLM05 / CWE-78):
+      Untrusted hostname reaches shell execution with `shell=True` without sanitization.
+    pattern-sources:
+      - pattern: |
+          def $FUNC(hostname, ...):
+              ...
+      - pattern: hostname
+    pattern-sanitizers:
+      - pattern: sanitize_hostname(...)
+    pattern-sinks:
+      - pattern: $RUNNER(..., shell=True, ...)
+    metadata:
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+      owasp_llm: "LLM05: Improper Output Handling"
+
+  - id: llm-tool-ssrf-unvalidated-fetch
+    languages: [python]
+    severity: WARNING
+    message: >-
+      SSRF via Unvalidated Tool URL (OWASP LLM05 / CWE-918): Fetches caller/LLM-supplied
+      URL without calling `validate_outbound_url`.
+    patterns:
+      - pattern: |
+          def $FUNC(url, ...):
+              ...
+              $FETCHER(url)
+      - pattern-not-inside: |
+          def $FUNC(url, ...):
+              ...
+              validate_outbound_url(...)
+              ...
+    metadata:
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+      owasp_llm: "LLM05: Improper Output Handling"
+
+  - id: llm-hardcoded-signing-secret-fallback
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Hardcoded Credential Fallback (CWE-798): Signing helper invoked with
+      `allow_insecure_fallback=True` or hardcoded fallback key.
+    pattern: get_signing_secret(allow_insecure_fallback=True)
+    metadata:
+      cwe: "CWE-798: Use of Hard-coded Credentials"
+
+  - id: llm-tool-path-traversal
+    languages: [python]
+    severity: ERROR
+    mode: taint
+    message: >-
+      Path Traversal in MCP File Reader (OWASP LLM02 + LLM06 / CWE-22):
+      Untrusted filename reaches file open without containment verification.
+    pattern-sources:
+      - pattern: |
+          def $FUNC(..., filename, ...):
+              ...
+      - pattern: filename
+    pattern-sanitizers:
+      - pattern: _safe_resolve_inside(...)
+    pattern-sinks:
+      - pattern: open($TARGET, ...)
+    metadata:
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory"
+      owasp_llm: "LLM02: Sensitive Information Disclosure"
