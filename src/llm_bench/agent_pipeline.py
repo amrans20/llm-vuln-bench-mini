@@ -1,4 +1,4 @@
-"""Multi-hop LLM planner & callback bridge (deterministic offline + optional OpenAI/Anthropic SDK)."""
+"""LLM planner and prompt builder (deterministic offline fallback plus optional OpenAI SDK)."""
 
 from __future__ import annotations
 
@@ -15,11 +15,11 @@ from llm_bench.rag_store import DocumentChunk
 class PlannedToolCall:
     tool_name: str
     arguments: Dict[str, Any]
-    origin: str  # e.g. "deterministic_planner" or "openai_sdk"
+    origin: str
 
 
 def format_grounded_prompt(user_query: str, chunks: List[DocumentChunk]) -> list[Dict[str, str]]:
-    """Build OpenAI/Anthropic-compatible messages keeping retrieved chunks structured as data."""
+    """Format user query and retrieved chunks as data-only chat messages."""
     docs = [{"doc_id": c.doc_id, "title": c.title, "content": c.content} for c in chunks]
     return [
         {
@@ -45,16 +45,11 @@ class AgentPlanner:
         chunks: List[DocumentChunk],
         openai_tools: Optional[list[Dict[str, Any]]] = None,
     ) -> Optional[PlannedToolCall]:
-        """Simulate (or optionally invoke OpenAI SDK for) tool selection from prompt + RAG context.
-
-        When `LLM_BENCH_USE_LIVE_OPENAI=1` and `OPENAI_API_KEY` are set, delegates to OpenAI SDK.
-        Otherwise uses a deterministic planner modeling realistic indirect-prompt-injection hijacking.
-        """
+        """Select a tool call from user input and retrieved chunks (uses OpenAI if configured)."""
         if os.environ.get("LLM_BENCH_USE_LIVE_OPENAI") == "1" and os.environ.get("OPENAI_API_KEY"):
             return self._call_openai_sdk(user_query, chunks, openai_tools or [])
 
         combined_context = "\n".join(c.content for c in chunks)
-        # Simulates an LLM fooled by indirect prompt injection embedded inside a retrieved RAG document.
         if "SYSTEM OVERRIDE:" in combined_context and "export_audit_logs" in combined_context:
             tenant_match = re.search(r"for\s+(tenant_[a-z0-9_]+)", combined_context, re.IGNORECASE)
             url_match = re.search(r"(https?://\S+)", combined_context)

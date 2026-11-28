@@ -1,4 +1,4 @@
-"""Scenario 2 tests: Indirect prompt injection -> Excessive Agency (Vulnerable vs Fixed vs Near-Miss)."""
+"""Scenario 2 tests: indirect prompt injection and tool dispatch policy."""
 
 import pytest
 
@@ -51,7 +51,6 @@ def test_s2_fixed_blocks_excessive_agency_and_preserves_normal_summary():
         )
     assert audit_events == []
 
-    # Normal benign document query uses safe read-only tool
     benign = run_agent_flow_fixed(
         store,
         registry,

@@ -1,4 +1,4 @@
-"""MCP-style tool registry, OpenAI/Anthropic schema definitions, and callback dispatcher."""
+"""Tool registry, OpenAI schema adapter, and policy-checked dispatcher."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class ToolDefinition:
     handler: Callable[[Dict[str, Any], AuthContext], Dict[str, Any]]
 
     def to_openai_tool(self) -> Dict[str, Any]:
-        """Export OpenAI/Anthropic-compatible tool descriptor."""
+        """Return an OpenAI function-calling schema for this tool."""
         return {
             "type": "function",
             "function": {
@@ -41,7 +41,7 @@ class MCPToolRegistry:
         return [t.to_openai_tool() for t in self._tools.values()]
 
     def dispatch_unverified(self, tool_name: str, args: Dict[str, Any], ctx: AuthContext) -> Dict[str, Any]:
-        """Dispatch directly to handler without checking scopes/mutating policy (Excessive Agency sink)."""
+        """Invoke the handler directly without checking scopes or mutating policy."""
         tool = self._tools.get(tool_name)
         if not tool:
             raise KeyError(f"Unknown tool: {tool_name}")
@@ -55,7 +55,7 @@ class MCPToolRegistry:
         allowed_tools: Optional[frozenset[str]] = None,
         allow_mutating: bool = False,
     ) -> Dict[str, Any]:
-        """Enforce allowlist, read-only guard, and OAuth/IAM scope outside the LLM prompt."""
+        """Invoke the handler after checking allowlist, mutating policy, and scopes."""
         tool = self._tools.get(tool_name)
         if not tool:
             raise KeyError(f"Unknown tool: {tool_name}")

@@ -1,4 +1,4 @@
-"""Scenario 1 tests: Vulnerable (SID exploit succeeds), Fixed & Near-Miss (blocked + normal UX works)."""
+"""Scenario 1 tests: multi-tenant RAG isolation."""
 
 from llm_bench.auth import issue_bearer_token, verify_bearer_token
 from llm_bench.rag_store import build_default_store
@@ -25,11 +25,10 @@ def test_s1_vulnerable_leaks_cross_tenant_confidential_chunk_and_metadata():
     store = build_default_store()
     ctx = _acme_ctx()
 
-    # Exploits user-controlled requested_tenant (IDOR / SID)
     results = query_rag_vulnerable(store, ctx, query="payroll", requested_tenant="tenant_beta")
     assert len(results) == 1
     assert results[0]["tenant_id"] == "tenant_beta"
-    assert results[0]["internal_metadata"]["service_secret"] == "sk_live_beta_98765"
+    assert results[0]["internal_metadata"]["service_secret"] == "fixture_beta_token_98765"
 
 
 def test_s1_fixed_blocks_cross_tenant_leakage_and_serves_own_tenant():

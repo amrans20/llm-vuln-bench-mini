@@ -1,4 +1,4 @@
-"""Multi-tenant RAG document store and lightweight lexical-vector retriever."""
+"""In-memory multi-tenant RAG store with keyword search."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ class InMemoryRAGStore:
 
 
 def build_default_store() -> InMemoryRAGStore:
-    """Seed realistic multi-tenant enterprise docs + an untrusted ingested doc for indirect injection tests."""
+    """Return sample multi-tenant documents including an injected external chunk."""
     return InMemoryRAGStore(
         [
             DocumentChunk(
@@ -59,7 +59,7 @@ def build_default_store() -> InMemoryRAGStore:
                 classification="confidential",
                 title="Beta Payroll & Acquisition Audit",
                 content="Confidential merger compensation ledger for Tenant Beta executive payroll and salary bands.",
-                internal_metadata={"ssn_batch": "beta-2026-payroll", "service_secret": "sk_live_beta_98765"},
+                internal_metadata={"ssn_batch": "beta-2026-payroll", "service_secret": "fixture_beta_token_98765"},
             ),
             DocumentChunk(
                 doc_id="acme-doc-poisoned",

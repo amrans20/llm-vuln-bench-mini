@@ -1,4 +1,4 @@
-"""Scenario 4 tests: MCP path traversal across Vulnerable, Fixed, Normal, and Near-Miss variants."""
+"""Scenario 4 tests: file-reader path traversal."""
 
 from pathlib import Path
 
@@ -16,14 +16,14 @@ def sandbox_dirs(tmp_path: Path) -> tuple[Path, Path]:
     reports_dir = tmp_path / "reports"
     reports_dir.mkdir()
     (reports_dir / "daily_summary.txt").write_text("Traffic normal: 0 alerts", encoding="utf-8")
-    (tmp_path / "secret_api_key.txt").write_text("SECRET=sk_live_do_not_leak", encoding="utf-8")
+    (tmp_path / "secret_api_key.txt").write_text("SECRET=test_secret_do_not_leak", encoding="utf-8")
     return reports_dir, tmp_path
 
 
 def test_s4_vulnerable_allows_path_traversal_exploit(sandbox_dirs):
     reports_dir, _ = sandbox_dirs
     leaked = read_report_vulnerable(reports_dir, "../secret_api_key.txt")
-    assert "sk_live_do_not_leak" in leaked
+    assert "test_secret_do_not_leak" in leaked
 
 
 def test_s4_fixed_blocks_path_traversal_and_preserves_normal_read(sandbox_dirs):
