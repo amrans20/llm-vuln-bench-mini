@@ -1,20 +1,20 @@
-# Threat Model (`llm-vuln-bench-mini`)
+# Threat model
 
-## Trust Boundaries
+## Trust boundaries
 
 ```text
-[ UNTRUSTED ZONE ]                     [ TRUST BOUNDARY ]              [ TRUSTED ZONE ]
- User Query / HTTP Input  --+
- Poisoned RAG Chunks      --+-->  1. Token Verification (auth.py)   -->  Tenant RAG Store
- LLM Tool Arguments       --+     2. Policy Gate (mcp_registry.py)  -->  Shell / HTTP / Files
-                                  3. Input Sanitizers (s3 / s4)
+[ UNTRUSTED ]                          [ TRUST BOUNDARY ]                 [ TRUSTED ]
+ User query / HTTP input   --+
+ Poisoned RAG chunks       --+-->  1. Token verification (auth.py)   -->  Tenant RAG store
+ LLM tool arguments        --+     2. Policy gate (mcp_registry.py)  -->  Shell / HTTP / files
+                                   3. Input sanitizers (s3 / s4)
 ```
 
-## Assets, Threats, and Controls
+## Scope and controls
 
-| Step | Scope | Benchmark Mapping |
-| :--- | :--- | :--- |
-| Assets | Data and capabilities to protect | Tenant Beta confidential payroll data (`s1`), privileged audit export tool (`s2`), host shell and cloud metadata IP (`s3`), out-of-root host files (`s4`). |
-| Entry Points | Untrusted inputs crossing boundaries | Query parameter `requested_tenant` (`s1`), retrieved external documents (`s2`), LLM tool arguments `hostname`, `url`, `filename` (`s3`, `s4`). |
-| Threats | Primary failure modes | Token forgery via fallback secret (`CWE-798`), cross-tenant RAG disclosure (`LLM02`/`CWE-639`), indirect prompt injection triggering privileged tools (`LLM01`+`LLM06`/`CWE-862`), command injection (`CWE-78`), SSRF (`CWE-918`), path traversal (`CWE-22`). |
-| Mitigations | Enforcement and verification | Bind `ctx.tenant_id` from verified tokens, enforce `dispatch_enforced` + OAuth `scopes`, sanitize hostnames/URLs/paths (`resolve().is_relative_to`), and verify exploit, block, and normal paths via `pytest`. |
+| Area | Details |
+| :--- | :--- |
+| Assets | Tenant Beta payroll ledger (`s1`), privileged `export_audit_logs` tool (`s2`), host shell and cloud metadata endpoint (`s3`), out-of-root files (`s4`). |
+| Untrusted inputs | `requested_tenant` query parameter (`s1`), retrieved external document content (`s2`), tool arguments `hostname`, `url`, and `filename` (`s3`, `s4`). |
+| Failure modes | Token forgery via fallback HMAC secret (`CWE-798`), cross-tenant RAG disclosure (`LLM02`/`CWE-639`), indirect prompt injection calling privileged tools (`LLM01`+`LLM06`/`CWE-862`), command injection (`CWE-78`), SSRF (`CWE-918`), path traversal (`CWE-22`). |
+| Controls | Derive `ctx.tenant_id` from signed bearer tokens, gate tool dispatch with `dispatch_enforced` and OAuth `scopes`, validate hostnames/URLs/paths (`resolve().is_relative_to`), and cover exploit and blocked paths in `pytest`. |

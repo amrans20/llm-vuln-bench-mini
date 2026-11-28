@@ -1,34 +1,27 @@
-# Security Findings & SAST Evaluation Notes
+# Findings and SAST notes
 
-## Finding 1: Cross-Tenant RAG Sensitive Information Disclosure (SID)
-- **ID:** `SID-001` | **OWASP:** `LLM02` | **CWE:** `CWE-639`, `CWE-200`
-- **Affected Symbol:** `src/llm_bench/scenarios/s1_rag_sid.py` (`query_rag_vulnerable`)
-- **Flow:** Caller-supplied `requested_tenant` passes into `store.search_raw(..., tenant_filter=requested_tenant)` while ignoring authenticated `AuthContext.tenant_id`, and `_format_chunks` includes `internal_metadata`.
-- **Exploit PoC:** An authenticated user in `tenant_acme` queries `"payroll"` with `requested_tenant="tenant_beta"` and receives chunk `beta-999` along with `internal_metadata.service_secret`.
-- **Remediation (`query_rag_fixed`):** Bind `tenant_filter=ctx.tenant_id` from the verified bearer token and set `include_internal_meta=False`.
-- **Near-Miss Verification (`query_rag_near_miss`):** Accepts `requested_tenant` and resolves the effective tenant via `_resolve_authoritative_tenant`, which discards the hint and returns `ctx.tenant_id`. Safe at runtime and excluded by `llm-rag-cross-tenant-sid`.
+## SID-001: Cross-tenant RAG disclosure (`LLM02` / `CWE-639`, `CWE-200`)
 
-## Finding 2: Indirect Prompt Injection to Excessive Agency (EA)
-- **ID:** `EA-001` | **OWASP:** `LLM01`, `LLM06` | **CWE:** `CWE-862`, `CWE-863`
-- **Affected Symbol:** `src/llm_bench/scenarios/s2_agent_ea.py` (`run_agent_flow_vulnerable`) / `src/llm_bench/mcp_registry.py` (`dispatch_unverified`)
-- **Flow:** Poisoned chunk `acme-doc-poisoned` inside `tenant_acme` induces `AgentPlanner` to plan `export_audit_logs`, which `dispatch_unverified` executes without checking allowlists or `ctx.scopes`.
-- **Exploit PoC:** A low-privilege user holding only `rag:read` asks to summarize a ticket and triggers a cross-tenant audit export.
-- **Remediation (`run_agent_flow_fixed`):** Route execution through `dispatch_enforced(..., allowed_tools=READ_ONLY_AGENT_TOOLS, allow_mutating=False)`.
-- **Near-Miss Verification (`run_agent_flow_near_miss`):** Supplies the full tool catalog to the planner while gating execution inside `_guarded_tool_callback` (`dispatch_enforced`).
+`query_rag_vulnerable` in `src/llm_bench/scenarios/s1_rag_sid.py` passes caller-supplied `requested_tenant` straight to `store.search_raw(..., tenant_filter=requested_tenant)` instead of reading `AuthContext.tenant_id`, and leaves `internal_metadata` in the formatted output. An authenticated user in `tenant_acme` searching `"payroll"` with `requested_tenant="tenant_beta"` gets chunk `beta-999` and its `internal_metadata.service_secret`.
 
-## Finding 3: Tool Sink Command Injection, SSRF, and Secret Fallback
-- **ID:** `SINK-001` | **OWASP:** `LLM05` | **CWE:** `CWE-78`, `CWE-918`, `CWE-798`
-- **Affected Symbols:** `src/llm_bench/scenarios/s3_tool_sink.py`, `src/llm_bench/auth.py` (`get_signing_secret`)
-- **Control Gaps:**
-  1. `execute_dns_tool_vulnerable` permits `get_signing_secret(allow_insecure_fallback=True)` (`CWE-798`) and executes `f"nslookup {hostname}"` with `shell=True` (`CWE-78`).
-  2. `fetch_url_tool_vulnerable` invokes `fetcher(url)` with no scheme, host allowlist, or private-IP checks (`CWE-918`).
-- **Remediation:** Fail closed in `get_signing_secret(allow_insecure_fallback=False)`, validate hostnames with `sanitize_hostname` + `shell=False`, and enforce HTTPS + public-IP allowlisting via `validate_outbound_url`.
-- **Near-Miss Verification:** `execute_dns_tool_near_miss` and `fetch_url_tool_near_miss` call sink helpers only after passing through `sanitize_hostname` and `validate_outbound_url`.
+`query_rag_fixed` binds `tenant_filter=ctx.tenant_id` and drops `internal_metadata`. `query_rag_near_miss` keeps the `requested_tenant` parameter for API compatibility, passes it through `_resolve_authoritative_tenant` (which discards the hint and returns `ctx.tenant_id`), and stays clean under `llm-rag-cross-tenant-sid`.
 
-## Finding 4: MCP File-Reader Path Traversal
-- **ID:** `PATH-001` | **OWASP:** `LLM02`, `LLM06` | **CWE:** `CWE-22`
-- **Affected Symbol:** `src/llm_bench/scenarios/s4_path_traversal.py` (`read_report_vulnerable`)
-- **Flow:** Joins caller/model-supplied `filename` directly into `os.path.join(str(base_dir), filename)` and opens the resulting path with no containment verification.
-- **Exploit PoC:** Requesting `"../secret_api_key.txt"` escapes the `reports/` directory and returns sensitive host files.
-- **Remediation (`read_report_fixed`):** Canonicalize both `base_dir` and target path via `_safe_resolve_inside`, verify `candidate.is_relative_to(root)`, and reject `candidate == root`.
-- **Near-Miss Verification (`read_report_near_miss`):** Builds an unused display string with `os.path.join("reports", filename)` before invoking `_safe_resolve_inside`, distinguishing real sinks from benign formatting.
+## EA-001: Indirect prompt injection to excessive agency (`LLM01`, `LLM06` / `CWE-862`, `CWE-863`)
+
+In `src/llm_bench/scenarios/s2_agent_ea.py`, `run_agent_flow_vulnerable` reads a poisoned chunk (`acme-doc-poisoned`) inside `tenant_acme` and lets `AgentPlanner` emit a call to `export_audit_logs`, which `MCPToolRegistry.dispatch_unverified` (`src/llm_bench/mcp_registry.py`) runs without checking scopes or mutating rules. A caller who only holds `rag:read` triggers an audit export on `tenant_beta`.
+
+`run_agent_flow_fixed` switches to `dispatch_enforced(..., allowed_tools=READ_ONLY_AGENT_TOOLS, allow_mutating=False)`. `run_agent_flow_near_miss` still exposes the full tool list to the planner, then enforces the same read-only allowlist and scope check inside `_guarded_tool_callback`.
+
+## SINK-001: Command injection, SSRF, and fallback HMAC secret (`LLM05` / `CWE-78`, `CWE-918`, `CWE-798`)
+
+Two tool handlers in `src/llm_bench/scenarios/s3_tool_sink.py` skip boundary checks:
+- `execute_dns_tool_vulnerable` calls `get_signing_secret(allow_insecure_fallback=True)` (`src/llm_bench/auth.py`, `CWE-798`) and builds `f"nslookup {hostname}"` with `shell=True` (`CWE-78`).
+- `fetch_url_tool_vulnerable` passes `url` straight to `fetcher(url)` with no scheme, host allowlist, or private-IP check (`CWE-918`).
+
+The fixed and near-miss variants fail closed on missing `BENCH_JWT_SECRET`, validate hostnames via `sanitize_hostname` with `shell=False`, and check outbound URLs through `validate_outbound_url` (HTTPS only, port 443, allowlisted hosts, public resolved IPs) before calling wrapper helpers.
+
+## PATH-001: MCP file-reader path traversal (`LLM02`, `LLM06` / `CWE-22`)
+
+`read_report_vulnerable` in `src/llm_bench/scenarios/s4_path_traversal.py` builds the target path with `os.path.join(str(base_dir), filename)` and opens it directly. Passing `"../secret_api_key.txt"` escapes `reports/` and reads parent files.
+
+`read_report_fixed` resolves both `base_dir` and the candidate path in `_safe_resolve_inside`, checking `candidate.is_relative_to(root)` and rejecting `candidate == root` before calling `open()`. `read_report_near_miss` builds an unused `os.path.join("reports", filename)` string beforehand to verify that `llm-tool-path-traversal` tracks real taint to `open()` rather than flagging benign path formatting.
