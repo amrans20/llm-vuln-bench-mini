@@ -8,9 +8,6 @@ rules:
       caller-controlled `requested_tenant` flows into `store.search_raw(..., tenant_filter=...)`
       without binding to `ctx.tenant_id`.
     pattern-sources:
-      - pattern: |
-          def $FUNC(..., requested_tenant, ...):
-              ...
       - pattern: requested_tenant
     pattern-sanitizers:
       - pattern: _resolve_authoritative_tenant($HINT, $CTX)
@@ -41,9 +38,6 @@ rules:
       Improper Output Handling / OS Command Injection (OWASP LLM05 / CWE-78):
       Untrusted hostname reaches shell execution with `shell=True` without sanitization.
     pattern-sources:
-      - pattern: |
-          def $FUNC(hostname, ...):
-              ...
       - pattern: hostname
     pattern-sanitizers:
       - pattern: sanitize_hostname(...)
@@ -91,9 +85,6 @@ rules:
       Path Traversal in MCP File Reader (OWASP LLM02 + LLM06 / CWE-22):
       Untrusted filename reaches file open without containment verification.
     pattern-sources:
-      - pattern: |
-          def $FUNC(..., filename, ...):
-              ...
       - pattern: filename
     pattern-sanitizers:
       - pattern: _safe_resolve_inside(...)

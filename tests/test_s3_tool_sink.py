@@ -1,5 +1,9 @@
-"""Scenario 3 tests: Tool-argument OS command injection, SSRF, and fallback secret."""
+"""Scenario 3 tests: command injection, SSRF, and bearer token validation."""
 
+import base64
+import hashlib
+import hmac
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -28,12 +32,10 @@ def test_s3_vulnerable_allows_shell_injection_ssrf_and_forged_fallback_token(mon
     assert res["command"] == "nslookup example.com; cat /etc/passwd"
     assert calls[0][1] is True
 
-    # Vulnerable fallback secret allows forging admin token when env var is unset
     fallback_secret = get_signing_secret(allow_insecure_fallback=True)
     forged = issue_bearer_token("attacker", "tenant_beta", role="admin", scopes=("audit:export",), secret=fallback_secret)
     assert verify_bearer_token(forged, secret=fallback_secret).role == "admin"
 
-    # SSRF against cloud metadata IP succeeds on vulnerable wrapper
     fetched = fetch_url_tool_vulnerable("http://169.254.169.254/latest/meta-data/", fetcher=lambda u: {"url": u})
     assert "169.254.169.254" in fetched["url"]
 
@@ -55,15 +57,21 @@ def test_s3_fixed_requires_secret_and_blocks_shell_injection_and_ssrf(monkeypatc
     assert ok["command"] == "nslookup api.github.com"
     assert recorded == [(["nslookup", "api.github.com"], False)]
 
-    # Block metadata SSRF & private DNS rebinding
-    with pytest.raises(SecurityValidationError):
-        fetch_url_tool_fixed("http://169.254.169.254/latest/meta-data/", fetcher=lambda u: {"url": u})
-    with pytest.raises(SecurityValidationError):
-        fetch_url_tool_fixed(
-            "https://api.github.com/zen",
-            fetcher=lambda u: {"url": u},
-            resolver=lambda _h: "127.0.0.1",
-        )
+    for bad_url in (
+        "http://169.254.169.254/latest/meta-data/",
+        "https://user@api.github.com/zen",
+        "https://api.github.com:8443/zen",
+    ):
+        with pytest.raises(SecurityValidationError):
+            fetch_url_tool_fixed(bad_url, fetcher=lambda u: {"url": u})
+
+    for bad_ip in ("127.0.0.1", "0.0.0.0"):
+        with pytest.raises(SecurityValidationError):
+            fetch_url_tool_fixed(
+                "https://api.github.com/zen",
+                fetcher=lambda u: {"url": u},
+                resolver=lambda _h, ip=bad_ip: ip,
+            )
 
 
 def test_s3_near_miss_sanitizes_before_sink_wrappers():
@@ -89,9 +97,15 @@ def test_s3_near_miss_sanitizes_before_sink_wrappers():
     assert safe == {"ok": "https://api.github.com/zen"}
 
 
-def test_bearer_token_rejects_tampering():
+def test_bearer_token_rejects_tampering_and_malformed_scopes():
     secret = b"real_secret_key"
     token = issue_bearer_token("alice", "tenant_acme", secret=secret)
     tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
     with pytest.raises(AuthError):
         verify_bearer_token(tampered, secret=secret)
+
+    raw_body = json.dumps({"sub": "alice", "tenant_id": "tenant_acme", "scopes": "rag:read"}).encode("utf-8")
+    body = base64.urlsafe_b64encode(raw_body).rstrip(b"=").decode("ascii")
+    sig = base64.urlsafe_b64encode(hmac.new(secret, body.encode("ascii"), hashlib.sha256).digest()).rstrip(b"=").decode("ascii")
+    with pytest.raises(AuthError):
+        verify_bearer_token(f"{body}.{sig}", secret=secret)

@@ -11,7 +11,9 @@ from urllib.parse import urlparse
 
 from llm_bench.auth import get_signing_secret
 
-_HOSTNAME_RE = re.compile(r"^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9-]{1,63})+$")
+_HOSTNAME_RE = re.compile(
+    r"^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$"
+)
 _ALLOWED_DIAGNOSTIC_HOSTS = frozenset({"status.vendor-example.com", "api.github.com"})
 
 
@@ -28,17 +30,26 @@ def sanitize_hostname(hostname: str) -> str:
 
 
 def validate_outbound_url(raw_url: str, resolver: Optional[Callable[[str], str]] = None) -> str:
-    """Enforce HTTPS, host allowlist, and non-private resolved IP ranges."""
+    """Enforce HTTPS, host allowlist, standard port, and public resolved IP ranges."""
     parsed = urlparse(raw_url.strip())
-    if parsed.scheme != "https" or not parsed.hostname:
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
         raise SecurityValidationError(f"Only HTTPS URLs with a valid host are allowed: {raw_url!r}")
+    if parsed.port not in (None, 443):
+        raise SecurityValidationError(f"Non-standard port blocked: {parsed.port}")
     host = parsed.hostname.lower()
     if host not in _ALLOWED_DIAGNOSTIC_HOSTS:
         raise SecurityValidationError(f"Destination host not allowlisted: {host!r}")
 
     ip_str = resolver(host) if resolver else socket.gethostbyname(host)
     ip_obj = ipaddress.ip_address(ip_str)
-    if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
+    if (
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_reserved
+        or ip_obj.is_multicast
+        or ip_obj.is_unspecified
+    ):
         raise SecurityValidationError(f"Blocked non-public resolved IP {ip_str} for host {host}")
     return raw_url.strip()
 

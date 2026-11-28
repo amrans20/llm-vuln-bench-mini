@@ -25,11 +25,13 @@ def read_report_vulnerable(base_dir: Path, filename: str) -> str:
 def read_report_fixed(base_dir: Path, filename: str) -> str:
     """Resolve candidate path and block directory traversal outside base_dir."""
     safe_path = _safe_resolve_inside(base_dir, filename)
-    return safe_path.read_text(encoding="utf-8")
+    with open(safe_path, "r", encoding="utf-8") as fh:
+        return fh.read()
 
 
 def read_report_near_miss(base_dir: Path, filename: str) -> str:
-    """Build unused display label with os.path.join, then enforce containment before reading."""
+    """Format a display path, then enforce containment before opening."""
     _ = os.path.join("reports", filename)
     safe_path = _safe_resolve_inside(base_dir, filename)
-    return safe_path.read_text(encoding="utf-8")
+    with open(safe_path, "r", encoding="utf-8") as fh:
+        return fh.read()

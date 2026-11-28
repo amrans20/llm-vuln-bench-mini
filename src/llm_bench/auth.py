@@ -1,8 +1,4 @@
-"""OAuth2 / IAM-style bearer token parsing and trust-boundary enforcement.
-
-Models verified identity claims (`sub`, `tenant_id`, `role`, `scopes`) derived
-from an upstream signed token rather than caller-supplied body fields or tool arguments.
-"""
+"""Signed bearer token parsing and tenant/scope context."""
 
 from __future__ import annotations
 
@@ -42,7 +38,6 @@ def get_signing_secret(allow_insecure_fallback: bool = False) -> bytes:
     if secret:
         return secret.encode("utf-8")
     if allow_insecure_fallback:
-        # Intentional CWE-798 pattern for the vulnerable variant.
         return b"dev_fallback_signing_key_do_not_ship"
     raise RuntimeError("BENCH_JWT_SECRET environment variable must be configured")
 
@@ -78,11 +73,16 @@ def verify_bearer_token(token: str, secret: bytes | None = None) -> AuthContext:
         raise AuthError("Invalid token signature")
     try:
         claims = json.loads(_b64url_decode(body).decode("utf-8"))
+        if not isinstance(claims, dict):
+            raise AuthError("Invalid token claims")
+        raw_scopes = claims.get("scopes", [])
+        if not isinstance(raw_scopes, list):
+            raise AuthError("Invalid token scopes")
         return AuthContext(
             user_id=str(claims["sub"]),
             tenant_id=str(claims["tenant_id"]),
             role=str(claims.get("role", "member")),
-            scopes=frozenset(str(s) for s in claims.get("scopes", [])),
+            scopes=frozenset(str(s) for s in raw_scopes),
         )
     except (KeyError, ValueError, TypeError) as exc:
         raise AuthError("Invalid token claims") from exc
